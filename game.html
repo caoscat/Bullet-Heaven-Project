@@ -1,0 +1,2241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bullet Heaven — Survival</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #060a12; overflow: hidden; font-family: 'Segoe UI', system-ui, sans-serif; color: #c8d6e5; user-select: none; }
+  canvas { display: block; }
+
+  /* ── Overlay screens ── */
+  .overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 10; background: rgba(6,10,18,.92); transition: opacity .3s; }
+  .overlay.hidden { opacity: 0; pointer-events: none; }
+
+  /* ── Ship Select ── */
+  #ship-select { flex-direction: column; gap: 24px; }
+  #ship-select h1 { font-size: 42px; letter-spacing: 6px; text-transform: uppercase; color: #4fc3f7; text-shadow: 0 0 30px rgba(79,195,247,.3); }
+  .ship-cards { display: flex; gap: 28px; }
+  .ship-card { background: #0d1320; border: 1px solid #1a2640; border-radius: 8px; padding: 28px 32px; width: 240px; cursor: pointer; transition: border-color .2s, box-shadow .2s; }
+  .ship-card:hover { border-color: #4fc3f7; box-shadow: 0 0 20px rgba(79,195,247,.15); }
+  .ship-card h2 { font-size: 20px; letter-spacing: 3px; text-transform: uppercase; margin-bottom: 16px; color: #e0e8f0; }
+  .stat-row { display: flex; justify-content: space-between; padding: 4px 0; font-size: 13px; border-bottom: 1px solid #111a2e; }
+  .stat-label { color: #6b7d95; }
+  .stat-val { color: #4fc3f7; font-weight: 600; }
+  .weapon-info { margin-top: 14px; padding-top: 12px; border-top: 1px solid #1a2640; font-size: 12px; color: #8899aa; line-height: 1.5; }
+
+  /* ── Downtime / Upgrade Panel ── */
+  #downtime-screen { flex-direction: column; align-items: stretch; padding: 40px; max-width: 720px; width: 90%; background: #0a1020; border: 1px solid #1a2640; border-radius: 8px; gap: 16px; }
+  .dt-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .dt-header h2 { font-size: 22px; letter-spacing: 3px; text-transform: uppercase; color: #4fc3f7; }
+  .dt-timer { font-size: 16px; color: #e0e8f0; }
+  .dt-resources { display: flex; gap: 20px; margin-bottom: 12px; flex-wrap: wrap; }
+  .res-item { background: #0d1320; padding: 8px 14px; border-radius: 4px; font-size: 13px; display: flex; align-items: center; gap: 6px; }
+  .res-dot { width: 10px; height: 10px; border-radius: 50%; }
+  .upgrade-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; margin-bottom: 16px; }
+  .upg-btn { background: #0d1320; border: 1px solid #1a2640; border-radius: 4px; padding: 12px 14px; cursor: pointer; color: #c8d6e5; font-size: 13px; text-align: left; transition: border-color .15s, background .15s; }
+  .upg-btn:hover:not(:disabled) { border-color: #4fc3f7; background: #101a2e; }
+  .upg-btn:disabled { opacity: .4; cursor: default; }
+  .upg-btn .cost { color: #6b7d95; font-size: 11px; margin-top: 4px; }
+  .upg-btn .timer-bar { height: 3px; background: #1a2640; border-radius: 2px; margin-top: 6px; overflow: hidden; }
+  .upg-btn .timer-fill { height: 100%; background: #4fc3f7; transition: width .1s linear; }
+  .dt-skip { align-self: flex-end; background: transparent; border: 1px solid #2a3a55; color: #8899aa; padding: 10px 28px; border-radius: 4px; cursor: pointer; font-size: 13px; letter-spacing: 1px; text-transform: uppercase; transition: all .15s; }
+  .dt-skip:hover { border-color: #4fc3f7; color: #4fc3f7; }
+
+  /* ── Death Screen ── */
+  #death-screen { flex-direction: column; gap: 20px; text-align: center; }
+  #death-screen h1 { font-size: 36px; letter-spacing: 5px; text-transform: uppercase; color: #ef5350; }
+  .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 32px; text-align: left; font-size: 14px; max-width: 400px; }
+  .stat-label { color: #6b7d95; }
+  .stat-val { color: #e0e8f0; font-weight: 600; }
+  .restart-btn { background: transparent; border: 1px solid #4fc3f7; color: #4fc3f7; padding: 12px 36px; border-radius: 4px; cursor: pointer; font-size: 14px; letter-spacing: 2px; text-transform: uppercase; transition: all .15s; margin-top: 8px; }
+  .restart-btn:hover { background: rgba(79,195,247,.1); }
+
+  /* ── HUD (rendered on canvas via JS) ── */
+</style>
+</head>
+<body>
+
+<canvas id="game"></canvas>
+
+<!-- Ship Selection -->
+<div id="ship-select" class="overlay">
+  <h1>Bullet Heaven</h1>
+  <p style="color:#6b7d95;letter-spacing:2px;text-transform:uppercase;font-size:13px;">Choose your ship</p>
+  <div class="ship-cards" id="ship-cards"></div>
+</div>
+
+<!-- Downtime / Upgrade -->
+<div id="downtime-screen" class="overlay hidden">
+  <div class="dt-header">
+    <h2>Downtime</h2>
+    <span class="dt-timer" id="dt-timer"></span>
+  </div>
+  <div class="dt-resources" id="dt-resources"></div>
+  <div class="upgrade-grid" id="upgrade-grid"></div>
+  <button class="dt-skip" id="dt-skip">Skip Downtime →</button>
+</div>
+
+<!-- Death Screen -->
+<div id="death-screen" class="overlay hidden">
+  <h1>Ship Destroyed</h1>
+  <div class="stats-grid" id="death-stats"></div>
+  <button class="restart-btn" id="restart-btn">New Run</button>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════
+//  CONFIGURATION
+// ═══════════════════════════════════════════════════
+const CFG = {
+  CANVAS_W: window.innerWidth,
+  CANVAS_H: window.innerHeight,
+  WORLD_SIZE: 3000,
+  COMBAT_DURATION: 120,   // seconds per combat wave
+  MIN_COMBAT_TIME: 15,    // minimum seconds of combat before wave can end
+  DOWNTIME_DURATION: 120, // seconds per downtime phase
+  MAX_UPGRADE_STACK: 30,  // max stacked upgrade time (seconds)
+  PASSIVE_REPAIR_RATE: 2, // integrity per second during downtime
+  ASTEROID_COUNT: 8,
+
+  // Ship definitions
+  SHIPS: {
+    light:   { name:'Light',   speed:5.5, armor:10, dmgReduction:.08, integrity:120, turretSlots:1, hullSlots:4, color:'#f4a261' },
+    medium:  { name:'Medium',  speed:4.0, armor:20, dmgReduction:.12, integrity:180, turretSlots:3, hullSlots:2, color:'#4fc3f7' },
+    heavy:   { name:'Heavy',   speed:2.8, armor:35, dmgReduction:.18, integrity:160, turretSlots:6, hullSlots:1, color:'#a0b0c0' }
+  },
+
+  // Weapon definitions
+  WEAPONS: {
+    autocannon:   { name:'Autocannon',   type:'turret', tag:['kinetic','projectile'], baseDmg:8,  fireRate:.12, projSpeed:900, burstCount:3, burstDelay:.06, color:'#ffcc44' },
+    railgun:      { name:'Railgun',      type:'turret', tag:['kinetic','energy','hitscan'], baseDmg:25, fireRate:.8,  color:'#4fc3f7' },
+    missile:      { name:'Missile',      type:'hull',   tag:['missile','homing','aoe'], baseDmg:18, fireRate:2.0, homing:.04, aoeRadius:60, color:'#ff6b35' },
+    interceptor:  { name:'Interceptor',  type:'turret', tag:['missile','homing','aoe'], baseDmg:10, fireRate:.7,  homing:.06, aoeRadius:40, color:'#ff9800' },
+    laser:        { name:'Laser',        type:'turret', tag:['energy','hitscan'],     baseDmg:5,  fireRate:.02, beamLen:350, color:'#e040fb' }
+  },
+
+  // Starting weapons per ship
+  STARTING_WEAPONS: {
+    light:   [{ id:'missile', count:2 }],
+    medium:  [{ id:'autocannon', count:1 }, { id:'interceptor', count:1 }],
+    heavy:   [{ id:'railgun', count:1 }, { id:'autocannon', count:1 }]
+  },
+
+  // Enemy definitions (base stats, scale with wave)
+  ENEMY_CLASSES: {
+    fighter:     { hpMult:.6, speedMult:1.3, size:18, weaponRange:250, fireRate:1.5, dmgMult:.5, color:'#d4763a', name:'Fighter' },
+    striker:     { hpMult:.9, speedMult:1.0, size:24, weaponRange:300, fireRate:1.2, dmgMult:.7, color:'#c46830', name:'Striker' },
+    corvette:    { hpMult:1.5, speedMult:.7, size:32, weaponRange:350, fireRate:1.0, dmgMult:.9, color:'#b05a28', name:'Corvette' },
+    cruiser:     { hpMult:2.5, speedMult:.5, size:42, weaponRange:400, fireRate:.7,  dmgMult:1.2,color:'#9c4c20', name:'Cruiser' },
+    carrier:     { hpMult:8,   speedMult:.3, size:60, weaponRange:450, fireRate:.4,  dmgMult:1.5,color:'#8a3e18', name:'Carrier' }
+  },
+
+  // Wave composition (enemies per wave)
+  WAVE_COMPOSITION(waveNum, faction) {
+    const isBoss = waveNum % 5 === 0;
+    const comp = [];
+
+    if (isBoss) {
+      // Boss wave: carrier + escorts
+      comp.push({ cls:'carrier', count:1 });
+      const escortCount = Math.min(6, 2 + Math.floor(waveNum / 5));
+      comp.push({ cls:'fighter', count: escortCount });
+    } else {
+      // Normal wave: scaling enemy count
+      const baseCount = 3 + waveNum;
+      const fighters = Math.ceil(baseCount * .6);
+      const strikers = Math.floor(baseCount * .25);
+      const corvettes = Math.floor(baseCount * .15);
+
+      if (fighters > 0) comp.push({ cls:'fighter', count: fighters });
+      if (waveNum >= 3 && strikers > 0) comp.push({ cls:'striker', count: strikers });
+      if (waveNum >= 6 && corvettes > 0) comp.push({ cls:'corvette', count: corvettes });
+      if (waveNum >= 12) {
+        const cruisers = Math.floor(waveNum / 5);
+        if (cruisers > 0) comp.push({ cls:'cruiser', count: cruisers });
+      }
+    }
+
+    return { faction, composition: comp };
+  },
+
+  // Faction alternation
+  getFaction(waveNum) {
+    if (waveNum <= 5) return 'pirates';
+    const cycle = Math.floor((waveNum - 1) / 5);
+    return cycle % 2 === 0 ? 'militia' : 'pirates';
+  },
+
+  // Resource drop rates
+  RESOURCE_DROPS: {
+    fighter:     { metal:1.5, electronics:1.2, mechanical:.8, cash:1.0 },
+    striker:     { metal:2.0, electronics:1.5, mechanical:1.2, cash:1.5 },
+    corvette:    { metal:3.0, electronics:2.0, mechanical:1.5, cash:2.0 },
+    cruiser:     { metal:4.0, electronics:3.0, mechanical:2.5, cash:3.0 },
+    carrier:     { metal:6.0, electronics:5.0, mechanical:4.0, cash:4.0 },
+    asteroid:    { metal:2.0 }
+  },
+
+  // Upgrade costs and effects
+  UPGRADES: {
+    engine:       { name:'Engine', desc:'+Speed', baseCost:{metal:3,cash:2}, costMult:1.5, maxLevel:8 },
+    weapon_dmg:   { name:'Weapon Dmg', desc:'+Damage (global)', baseCost:{electronics:2,cash:1}, costMult:1.4, maxLevel:99 },
+    weapon_rate:  { name:'Fire Rate', desc:'+Rate of Fire (global)', baseCost:{mechanical:2,cash:2}, costMult:1.5, maxLevel:8 },
+    missile_volley:{ name:'Missile Volley', desc:'+Volley Size', baseCost:{metal:3,electronics:1,cash:2}, costMult:1.6, maxLevel:5 },
+    health:       { name:'Hull Reinforcement', desc:'+Max Integrity (diminishing)', baseCost:{metal:4,cash:3}, costMult:1.7, maxLevel:6 }
+  },
+
+  // Colors
+  COLORS: {
+    bg:'#0a0e17', grid:'#0f1525', pirates:'#d4763a', militia:'#5c8ab5',
+    asteroid:'#4a5568', resource:{ metal:'#b0bec5', electronics:'#4fc3f7', mechanical:'#ffb74d', cash:'#66bb6a' }
+  }
+};
+
+// ═══════════════════════════════════════════════════
+//  GAME STATE
+// ═══════════════════════════════════════════════════
+let canvas, ctx;
+let gameState = 'select'; // select | combat | downtime | death
+let player = null;
+let enemies = [];
+let projectiles = [];
+let particles = [];
+let asteroids = [];
+let resources = [];
+let pickups = [];
+let camera = { x:0, y:0, zoom:1 };
+let waveNum = 0;
+let phaseTimer = CFG.COMBAT_DURATION;
+let spawnQueue = [];
+let spawnTimer = 0;
+let stats = { wavesSurvived:0, enemiesKilled:0, bossFights:0, timePlayed:0 };
+let keys = {};
+let mouse = { x:0, y:0, worldX:0, worldY:0, down:false, clicked:false };
+let screenShake = 0;
+let upgradeTimers = []; // { weaponId, remaining }
+
+// ═══════════════════════════════════════════════════
+//  INPUT
+// ═══════════════════════════════════════════════════
+function initInput() {
+  window.addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; if(e.key===' ') e.preventDefault(); });
+  window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+  canvas.addEventListener('mousemove', e => { mouse.x = e.clientX; mouse.y = e.clientY; });
+  canvas.addEventListener('mousedown', e => { mouse.down = true; mouse.clicked = true; });
+  canvas.addEventListener('mouseup', () => { mouse.down = false; });
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+}
+
+function screenToWorld(sx, sy) {
+  const cx = CFG.CANVAS_W/2, cy = CFG.CANVAS_H/2;
+  return { x: (sx - cx)/camera.zoom + camera.x, y: (sy - cy)/camera.zoom + camera.y };
+}
+
+// ═══════════════════════════════════════════════════
+//  ENTITY CLASSES
+// ═══════════════════════════════════════════════════
+class PlayerShip {
+  constructor(shipId) {
+    const def = CFG.SHIPS[shipId];
+    this.id = shipId;
+    this.x = 0; this.y = 0;
+    this.vx = 0; this.vy = 0;
+    this.angle = 0; // body angle
+    this.speed = def.speed;
+    this.maxSpeed = def.speed;
+    this.armor = def.armor;
+    this.dmgReduction = def.dmgReduction;
+    this.integrity = def.integrity;
+    this.maxIntegrity = def.integrity;
+    this.turretSlots = def.turretSlots;
+    this.hullSlots = def.hullSlots;
+    this.color = def.color;
+    this.size = 28;
+
+    // Weapon slots: { id, level, cooldown, upgrading }
+    this.weaponSlots = [];
+    const startWeps = CFG.STARTING_WEAPONS[shipId];
+    let slotIdx = 0;
+    for (const sw of startWeps) {
+      for (let i=0;i<sw.count;i++) {
+        if (slotIdx < (CFG.WEAPONS[sw.id].type==='hull' ? this.hullSlots : this.turretSlots)) {
+          this.weaponSlots.push({ id: sw.id, level: 1, cooldown: 0, upgrading:false, upgradeEnd:0 });
+          slotIdx++;
+        }
+      }
+    }
+
+    // Resources
+    this.resources = { metal:0, electronics:0, mechanical:0, cash:0 };
+
+    // Upgrade levels (global)
+    this.upgradeLevels = { engine:0, weapon_dmg:0, weapon_rate:0, missile_volley:0, health:0 };
+
+    // Active weapon index for manual swap
+    this.activeWeaponIdx = -1; // -1 = auto-fire all
+
+    // Visual
+    this.recoil = 0;
+    this.thrustParticles = [];
+  }
+
+  getEffectiveSpeed() {
+    const bonus = this.upgradeLevels.engine * 0.15;
+    return this.maxSpeed * (1 + bonus);
+  }
+
+  getDamageMult() {
+    return 1 + this.upgradeLevels.weapon_dmg * 0.2;
+  }
+
+  getFireRateMult() {
+    return 1 + this.upgradeLevels.weapon_rate * 0.15;
+  }
+
+  getVolleyBonus() {
+    return this.upgradeLevels.missile_volley;
+  }
+
+  getHealthBonus() {
+    // Diminishing returns: each level adds less
+    const levels = [20, 30, 40, 48, 54, 60];
+    let bonus = 0;
+    for (let i=0;i<this.upgradeLevels.health && i<levels.length;i++) bonus += levels[i];
+    return bonus;
+  }
+
+  getMaxIntegrity() {
+    const def = CFG.SHIPS[this.id];
+    return def.integrity + this.getHealthBonus();
+  }
+
+  takeDamage(amount) {
+    const reduced = amount * (1 - this.dmgReduction);
+    // Armor absorbs first
+    if (this.armor > 0) {
+      const armorAbsorb = Math.min(this.armor, reduced * .6);
+      this.armor -= armorAbsorb;
+      this.integrity -= (reduced - armorAbsorb);
+    } else {
+      this.integrity -= reduced;
+    }
+    this.integrity = Math.max(0, this.integrity);
+  }
+
+  isAlive() { return this.integrity > 0; }
+
+  update(dt) {
+    // Movement (WASD)
+    let ax = 0, ay = 0;
+    if (keys['w'] || keys['arrowup']) ay -= 1;
+    if (keys['s'] || keys['arrowdown']) ay += 1;
+    if (keys['a'] || keys['arrowleft']) ax -= 1;
+    if (keys['d'] || keys['arrowright']) ax += 1;
+
+    const len = Math.sqrt(ax*ax + ay*ay);
+    if (len > 0) { ax /= len; ay /= len; }
+
+    const spd = this.getEffectiveSpeed();
+    this.vx += ax * spd * dt * 8;
+    this.vy += ay * spd * dt * 8;
+    // Friction
+    this.vx *= Math.pow(.92, dt*60);
+    this.vy *= Math.pow(.92, dt*60);
+
+    const curSpeed = Math.sqrt(this.vx*this.vx + this.vy*this.vy);
+    if (curSpeed > spd) {
+      const scale = spd / curSpeed;
+      this.vx *= scale; this.vy *= scale;
+    }
+
+    this.x += this.vx * dt * 60;
+    this.y += this.vy * dt * 60;
+
+    // Body angle follows movement direction when moving
+    if (len > 0) {
+      const targetAngle = Math.atan2(ay, ax);
+      let diff = targetAngle - this.angle;
+      while (diff > Math.PI) diff -= Math.PI*2;
+      while (diff < -Math.PI) diff += Math.PI*2;
+      this.angle += diff * Math.min(1, dt*8);
+    }
+
+    // Recoil decay
+    this.recoil *= Math.pow(.05, dt);
+
+    // Weapon cooldowns & upgrades
+    for (const ws of this.weaponSlots) {
+      if (ws.cooldown > 0) ws.cooldown -= dt;
+      if (ws.upgrading) {
+        const now = performance.now()/1000;
+        if (now >= ws.upgradeEnd) { ws.upgrading = false; }
+      }
+    }
+
+    // Auto-fire all weapons
+    this.autoFire(dt);
+
+    // Thrust particles
+    if (len > 0 && Math.random() < dt*20) {
+      const backAngle = this.angle + Math.PI;
+      particles.push(new Particle(
+        this.x + Math.cos(backAngle)*15,
+        this.y + Math.sin(backAngle)*15,
+        Math.cos(backAngle)*30 + (Math.random()-.5)*20,
+        Math.sin(backAngle)*30 + (Math.random()-.5)*20,
+        .4, '#4fc3f7', 2
+      ));
+    }
+
+    // Update max integrity from upgrades
+    this.maxIntegrity = this.getMaxIntegrity();
+  }
+
+  autoFire(dt) {
+    const now = performance.now()/1000;
+    for (const ws of this.weaponSlots) {
+      if (ws.upgrading || ws.cooldown > 0) continue;
+      // Find nearest enemy
+      let nearest = null, nearDist = Infinity;
+      for (const e of enemies) {
+        const dx = e.x - this.x, dy = e.y - this.y;
+        const dist = Math.sqrt(dx*dx+dy*dy);
+        if (dist < nearDist && dist < 600) { nearest = e; nearDist = dist; }
+      }
+      if (!nearest) continue;
+
+      const wepDef = CFG.WEAPONS[ws.id];
+      const dmgMult = this.getDamageMult();
+      const rateMult = this.getFireRateMult();
+      const fireDelay = wepDef.fireRate / rateMult;
+
+      // Aim angle toward nearest enemy
+      const aimAngle = Math.atan2(nearest.y - this.y, nearest.x - this.x);
+
+      if (wepDef.tag.includes('hitscan')) {
+        // Instant hit-scan
+        ws.cooldown = fireDelay;
+        this.fireHitscan(ws, wepDef, dmgMult, aimAngle, nearest);
+      } else if (wepDef.type === 'hull') {
+        // Missile - check hull slot cooldown
+        ws.cooldown = fireDelay;
+        this.fireMissile(ws, wepDef, dmgMult, aimAngle, nearest);
+      } else {
+        // Turret projectile
+        ws.cooldown = fireDelay;
+        this.fireProjectile(ws, wepDef, dmgMult, aimAngle);
+      }
+    }
+  }
+
+  fireHitscan(ws, def, dmgMult, angle, target) {
+    const dmg = def.baseDmg * dmgMult;
+    // Draw laser beam
+    particles.push(new LaserBeam(this.x, this.y, angle, def.beamLen || 400, def.color, dmg));
+
+    // Check hit on target (and any in line)
+    for (const e of enemies) {
+      const dx = e.x - this.x, dy = e.y - this.y;
+      const dist = Math.sqrt(dx*dx+dy*dy);
+      if (dist < (def.beamLen||400)) {
+        // Check if enemy is roughly in the beam path
+        const toEnemyAngle = Math.atan2(dy, dx);
+        let angleDiff = Math.abs(toEnemyAngle - angle);
+        while (angleDiff > Math.PI) angleDiff = Math.abs(angleDiff - Math.PI*2);
+        const perpDist = dist * Math.sin(angleDiff);
+        if (perpDist < e.size + 10) {
+          e.takeDamage(dmg);
+          spawnHitParticles(e.x, e.y, def.color);
+        }
+      }
+    }
+    this.recoil = 3;
+  }
+
+  fireProjectile(ws, def, dmgMult, angle) {
+    const dmg = def.baseDmg * dmgMult;
+    const volleySize = def.burstCount || 1;
+    for (let i=0;i<volleySize;i++) {
+      const spread = (i - (volleySize-1)/2) * .08;
+      projectiles.push(new Projectile(
+        this.x + Math.cos(angle)*20,
+        this.y + Math.sin(angle)*20,
+        Math.cos(angle+spread)*def.projSpeed,
+        Math.sin(angle+spread)*def.projSpeed,
+        dmg, def.color, false, ws.id
+      ));
+    }
+    this.recoil = 4;
+  }
+
+  fireMissile(ws, def, dmgMult, angle, target) {
+    const dmg = def.baseDmg * dmgMult;
+    const volleyBonus = this.getVolleyBonus();
+    const totalVolley = (def.burstCount || 1) + volleyBonus;
+    for (let i=0;i<totalVolley;i++) {
+      const spread = (i - (totalVolley-1)/2) * .15;
+      projectiles.push(new Projectile(
+        this.x + Math.cos(angle)*20,
+        this.y + Math.sin(angle)*20,
+        Math.cos(angle+spread)*300,
+        Math.sin(angle+spread)*300,
+        dmg, def.color, true, ws.id, target, def.homing || .04, def.aoeRadius || 50
+      ));
+    }
+    this.recoil = 6;
+  }
+
+  draw(ctx) {
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.rotate(this.angle + Math.PI/2); // Ship points up by default
+
+    const recoilOff = -this.recoil;
+
+    // Draw ship body based on type
+    if (this.id === 'light') this.drawLightShip(ctx, recoilOff);
+    else if (this.id === 'medium') this.drawMediumShip(ctx, recoilOff);
+    else this.drawHeavyShip(ctx, recoilOff);
+
+    ctx.restore();
+
+    // Draw weapon indicators around ship
+    for (let i=0;i<this.weaponSlots.length;i++) {
+      const ws = this.weaponSlots[i];
+      if (ws.upgrading) continue;
+      const wepDef = CFG.WEAPONS[ws.id];
+      const angle = (i / this.weaponSlots.length) * Math.PI*2 + performance.now()/3000;
+      const r = 35;
+      const wx = this.x + Math.cos(angle)*r;
+      const wy = this.y + Math.sin(angle)*r;
+
+      ctx.save();
+      ctx.globalAlpha = ws.cooldown > 0 ? .3 : .8;
+      ctx.fillStyle = wepDef.color;
+      ctx.beginPath();
+      ctx.arc(wx, wy, 4, 0, Math.PI*2);
+      ctx.fill();
+      // Cooldown ring
+      if (ws.cooldown > 0) {
+        const def = CFG.WEAPONS[ws.id];
+        const rateMult = this.getFireRateMult();
+        const maxCd = def.fireRate / rateMult;
+        const pct = ws.cooldown / maxCd;
+        ctx.strokeStyle = wepDef.color;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(wx, wy, 6, -Math.PI/2, -Math.PI/2 + Math.PI*2*(1-pct));
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Health bar above ship
+    const hpPct = this.integrity / this.maxIntegrity;
+    const barW = 50, barH = 4;
+    ctx.fillStyle = '#1a2640';
+    ctx.fillRect(this.x - barW/2, this.y - this.size - 18, barW, barH);
+    ctx.fillStyle = hpPct > .3 ? '#4fc3f7' : '#ef5350';
+    ctx.fillRect(this.x - barW/2, this.y - this.size - 18, barW * hpPct, barH);
+  }
+
+  drawLightShip(ctx, recoil) {
+    // Sleek narrow triangle with missile pods on sides (4 total)
+    ctx.fillStyle = this.color;
+    ctx.beginPath();
+    ctx.moveTo(0, -22 + recoil);
+    ctx.lineTo(-14, 16 + recoil);
+    ctx.lineTo(-6, 10 + recoil);
+    ctx.lineTo(0, 14 + recoil);
+    ctx.lineTo(6, 10 + recoil);
+    ctx.lineTo(14, 16 + recoil);
+    ctx.closePath();
+    ctx.fill();
+
+    // Missile pods (2 per side = 4 total)
+    ctx.fillStyle = '#c4853a';
+    for (let i=0;i<2;i++) {
+      const side = -1;
+      ctx.fillRect(side*16, (-8 + i*8) + recoil, 6, 8);
+      const side2 = 1;
+      ctx.fillRect(side2*16, (-8 + i*8) + recoil, 6, 8);
+    }
+
+    // Single turret mount (empty at start)
+    ctx.fillStyle = '#7a8a9a';
+    ctx.beginPath();
+    ctx.arc(0, -4 + recoil, 4, 0, Math.PI*2);
+    ctx.fill();
+
+    // Cockpit
+    ctx.fillStyle = '#e8d5b0';
+    ctx.beginPath();
+    ctx.arc(0, -6 + recoil, 3, 0, Math.PI*2);
+    ctx.fill();
+  }
+
+  drawMediumShip(ctx, recoil) {
+    // Balanced hexagon shape (3 turret slots, 2 missile slots)
+    ctx.fillStyle = this.color;
+    ctx.beginPath();
+    for (let i=0;i<6;i++) {
+      const a = (i/6)*Math.PI*2 - Math.PI/2 + Math.PI/2; // rotate so point is up
+      const r = 22;
+      ctx.lineTo(Math.cos(a)*r, Math.sin(a)*r + recoil);
+    }
+    ctx.closePath();
+    ctx.fill();
+
+    // Turret mounts (3 total)
+    ctx.fillStyle = '#7a8a9a';
+    const turretPositions = [[-10,-6],[0,-10],[10,-6]];
+    for (const [tx,ty] of turretPositions) {
+      ctx.beginPath();
+      ctx.arc(tx, ty + recoil, 4, 0, Math.PI*2);
+      ctx.fill();
+    }
+
+    // Missile slots (2 total)
+    ctx.fillStyle = '#ff9800';
+    ctx.fillRect(-14, 10 + recoil, 6, 5);
+    ctx.fillRect(8, 10 + recoil, 6, 5);
+  }
+
+  drawHeavyShip(ctx, recoil) {
+    // Wide angular shape with multiple turrets (6 total)
+    ctx.fillStyle = this.color;
+    ctx.beginPath();
+    ctx.moveTo(0, -20 + recoil);
+    ctx.lineTo(-28, -10 + recoil);
+    ctx.lineTo(-30, 8 + recoil);
+    ctx.lineTo(-14, 18 + recoil);
+    ctx.lineTo(14, 18 + recoil);
+    ctx.lineTo(30, 8 + recoil);
+    ctx.lineTo(28, -10 + recoil);
+    ctx.closePath();
+    ctx.fill();
+
+    // Turret mounts (6 total: 3 per side)
+    ctx.fillStyle = '#7a8a9a';
+    const turretPositions = [[-20,-4],[-12,-8],[0,-10],[12,-8],[20,-4],[0,2]];
+    for (const [tx,ty] of turretPositions) {
+      ctx.beginPath();
+      ctx.arc(tx, ty + recoil, 4, 0, Math.PI*2);
+      ctx.fill();
+    }
+
+    // Missile slot indicator (1 hull slot)
+    ctx.fillStyle = '#ff6b35';
+    ctx.fillRect(-4, 14 + recoil, 8, 5);
+
+    // Armor plates
+    ctx.strokeStyle = '#5a6a7a';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(-24, -6 + recoil, 48, 20);
+  }
+}
+
+class EnemyShip {
+  constructor(cls, faction, waveNum) {
+    const def = CFG.ENEMY_CLASSES[cls];
+    this.cls = cls;
+    this.faction = faction;
+    this.size = def.size;
+    this.color = faction === 'pirates' ? def.color : '#5c8ab5';
+    this.name = def.name;
+
+    // Scale with wave
+    const waveScale = 1 + (waveNum - 1) * .12;
+    this.maxHp = 30 * def.hpMult * waveScale;
+    this.integrity = this.maxHp;
+    this.speed = 1.5 * def.speedMult * (1 + (waveNum-1)*.02);
+    this.dmgReduction = .05 + (waveNum-1) * .005;
+
+    // Weapon
+    this.weaponRange = def.weaponRange;
+    this.fireRate = def.fireRate / (1 + (waveNum-1)*.03);
+    this.lastFire = 0;
+    this.dmgMult = def.dmgMult;
+
+    // AI state
+    this.state = 'approach'; // approach, strafe, attack
+    this.strafeAngle = Math.random() * Math.PI*2;
+    this.strafeTimer = 3 + Math.random()*5;
+    this.targetX = 0; this.targetY = 0;
+
+    // Spawn position (near player, within weapon range)
+    const angle = Math.random() * Math.PI*2;
+    const dist = 300 + Math.random()*400; // spawn within 300-700 units
+    this.x = player.x + Math.cos(angle)*dist;
+    this.y = player.y + Math.sin(angle)*dist;
+
+    // Clamp to world bounds
+    this.x = Math.max(-CFG.WORLD_SIZE/2, Math.min(CFG.WORLD_SIZE/2, this.x));
+    this.y = Math.max(-CFG.WORLD_SIZE/2, Math.min(CFG.WORLD_SIZE/2, this.y));
+
+    this.vx = 0; this.vy = 0;
+    this.angle = 0;
+    this.recoil = 0;
+  }
+
+  takeDamage(amount) {
+    const reduced = amount * (1 - this.dmgReduction);
+    this.integrity -= reduced;
+  }
+
+  isAlive() { return this.integrity > 0; }
+
+  update(dt, now) {
+    if (!player || !player.isAlive()) return;
+
+    const dx = player.x - this.x;
+    const dy = player.y - this.y;
+    const dist = Math.sqrt(dx*dx + dy*dy);
+    const angleToPlayer = Math.atan2(dy, dx);
+
+    // AI behavior
+    if (this.cls === 'carrier') {
+      // Boss: stay at range, spawn fighters periodically
+      if (dist > this.weaponRange * .7) {
+        this.vx += Math.cos(angleToPlayer) * this.speed * dt * 3;
+        this.vy += Math.sin(angleToPlayer) * this.speed * dt * 3;
+      } else if (dist < this.weaponRange * .4) {
+        this.vx -= Math.cos(angleToPlayer) * this.speed * dt * 2;
+        this.vy -= Math.sin(angleToPlayer) * this.speed * dt * 2;
+      } else {
+        // Strafe
+        this.strafeTimer -= dt;
+        if (this.strafeTimer <= 0) {
+          this.strafeAngle += Math.PI/3;
+          this.strafeTimer = 3 + Math.random()*4;
+        }
+        this.vx += Math.cos(this.strafeAngle + angleToPlayer) * this.speed * dt * 2;
+        this.vy += Math.sin(this.strafeAngle + angleToPlayer) * this.speed * dt * 2;
+      }
+
+      // Spawn fighters periodically
+      if (Math.random() < dt * .08 && enemies.filter(e=>e.cls==='fighter').length < 3) {
+        const f = new EnemyShip('fighter', this.faction, waveNum);
+        f.x = this.x + (Math.random()-.5)*60;
+        f.y = this.y + (Math.random()-.5)*60;
+        enemies.push(f);
+      }
+    } else {
+      // Regular enemy AI
+      if (dist > this.weaponRange * .8) {
+        // Approach player
+        this.vx += Math.cos(angleToPlayer) * this.speed * dt * 4;
+        this.vy += Math.sin(angleToPlayer) * this.speed * dt * 4;
+      } else if (dist < this.weaponRange * .3) {
+        // Back away
+        this.vx -= Math.cos(angleToPlayer) * this.speed * dt * 3;
+        this.vy -= Math.sin(angleToPlayer) * this.speed * dt * 3;
+      } else {
+        // Strafe / circle
+        this.strafeTimer -= dt;
+        if (this.strafeTimer <= 0) {
+          this.strafeAngle = -this.strafeAngle; // reverse strafe direction
+          this.strafeTimer = 2 + Math.random()*4;
+        }
+        const perpAngle = angleToPlayer + this.strafeAngle * Math.PI/2;
+        this.vx += Math.cos(perpAngle) * this.speed * dt * 3;
+        this.vy += Math.sin(perpAngle) * this.speed * dt * 3;
+      }
+    }
+
+    // Apply velocity with friction
+    const maxSpd = this.cls === 'carrier' ? this.speed : this.speed;
+    const curSpd = Math.sqrt(this.vx*this.vx + this.vy*this.vy);
+    if (curSpd > maxSpd) {
+      const s = maxSpd / curSpd;
+      this.vx *= s; this.vy *= s;
+    }
+    this.x += this.vx * dt * 60;
+    this.y += this.vy * dt * 60;
+
+    // Clamp to world
+    this.x = Math.max(-CFG.WORLD_SIZE/2, Math.min(CFG.WORLD_SIZE/2, this.x));
+    this.y = Math.max(-CFG.WORLD_SIZE/2, Math.min(CFG.WORLD_SIZE/2, this.y));
+
+    // Face player
+    let angleDiff = angleToPlayer - this.angle;
+    while (angleDiff > Math.PI) angleDiff -= Math.PI*2;
+    while (angleDiff < -Math.PI) angleDiff += Math.PI*2;
+    this.angle += angleDiff * Math.min(1, dt*5);
+
+    // Fire at player
+    if (dist < this.weaponRange && now - this.lastFire > this.fireRate * 60) {
+      this.lastFire = now;
+      this.fireAtPlayer(angleToPlayer, dist);
+    }
+
+    this.recoil *= Math.pow(.05, dt);
+  }
+
+  fireAtPlayer(angle, dist) {
+    const dmg = 8 * this.dmgMult * (1 + (waveNum-1)*.08);
+    if (this.cls === 'carrier') {
+      // Carrier fires spread of projectiles
+      for (let i=-2;i<=2;i++) {
+        const a = angle + i*.15;
+        projectiles.push(new Projectile(
+          this.x + Math.cos(angle)*this.size,
+          this.y + Math.sin(angle)*this.size,
+          Math.cos(a)*200, Math.sin(a)*200, dmg, '#ff4444', false
+        ));
+      }
+    } else {
+      // Regular enemies fire single projectiles
+      const projSpeed = 180 + waveNum * 5;
+      projectiles.push(new Projectile(
+        this.x + Math.cos(angle)*this.size,
+        this.y + Math.sin(angle)*this.size,
+        Math.cos(angle)*projSpeed, Math.sin(angle)*projSpeed, dmg, '#ff4444', false
+      ));
+    }
+    this.recoil = 2;
+  }
+
+  dropResources() {
+    const drops = CFG.RESOURCE_DROPS[this.cls] || {};
+    for (const [res, amount] of Object.entries(drops)) {
+      if (Math.random() < amount) {
+        pickups.push(new Pickup(this.x + (Math.random()-.5)*20, this.y + (Math.random()-.5)*20, res));
+      }
+    }
+  }
+
+  draw(ctx) {
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.rotate(this.angle + Math.PI/2);
+
+    const recoilOff = -this.recoil;
+
+    if (this.cls === 'carrier') {
+      this.drawCarrier(ctx, recoilOff);
+    } else if (this.cls === 'cruiser') {
+      this.drawCruiser(ctx, recoilOff);
+    } else if (this.cls === 'corvette') {
+      this.drawCorvette(ctx, recoilOff);
+    } else {
+      this.drawFighter(ctx, recoilOff);
+    }
+
+    ctx.restore();
+
+    // Health bar
+    const hpPct = this.integrity / this.maxHp;
+    if (hpPct < 1) {
+      const barW = this.size * 1.5;
+      ctx.fillStyle = '#1a2640';
+      ctx.fillRect(this.x - barW/2, this.y - this.size - 12, barW, 3);
+      ctx.fillStyle = hpPct > .3 ? '#ef5350' : '#ff1744';
+      ctx.fillRect(this.x - barW/2, this.y - this.size - 12, barW * hpPct, 3);
+    }
+
+    // Boss indicator
+    if (this.cls === 'carrier') {
+      ctx.strokeStyle = '#ef5350';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4,4]);
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, this.size + 8, 0, Math.PI*2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+
+  drawFighter(ctx, r) {
+    const c = this.color;
+    // Jagged pirate/converted fighter shape
+    ctx.fillStyle = c;
+    ctx.beginPath();
+    ctx.moveTo(0, -this.size + r);
+    ctx.lineTo(-this.size*.7, this.size*.5 + r);
+    ctx.lineTo(-this.size*.3, this.size*.3 + r);
+    ctx.lineTo(0, this.size*.6 + r);
+    ctx.lineTo(this.size*.3, this.size*.3 + r);
+    ctx.lineTo(this.size*.7, this.size*.5 + r);
+    ctx.closePath();
+    ctx.fill();
+
+    // Engine glow
+    ctx.fillStyle = '#ff8844';
+    ctx.beginPath();
+    ctx.arc(0, this.size*.4+r, 3, 0, Math.PI*2);
+    ctx.fill();
+  }
+
+  drawCorvette(ctx, r) {
+    const c = this.color;
+    ctx.fillStyle = c;
+    ctx.beginPath();
+    ctx.moveTo(0, -this.size + r);
+    ctx.lineTo(-this.size*.9, this.size*.2 + r);
+    ctx.lineTo(-this.size*.6, this.size*.7 + r);
+    ctx.lineTo(this.size*.6, this.size*.7 + r);
+    ctx.lineTo(this.size*.9, this.size*.2 + r);
+    ctx.closePath();
+    ctx.fill();
+
+    // Armor line
+    ctx.strokeStyle = '#8a4a18';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-this.size*.5, this.size*.1+r);
+    ctx.lineTo(this.size*.5, this.size*.1+r);
+    ctx.stroke();
+  }
+
+  drawCruiser(ctx, r) {
+    const c = this.color;
+    ctx.fillStyle = c;
+    ctx.beginPath();
+    ctx.moveTo(0, -this.size + r);
+    ctx.lineTo(-this.size, this.size*.1 + r);
+    ctx.lineTo(-this.size*.8, this.size*.6 + r);
+    ctx.lineTo(this.size*.8, this.size*.6 + r);
+    ctx.lineTo(this.size, this.size*.1 + r);
+    ctx.closePath();
+    ctx.fill();
+
+    // Multiple weapon mounts
+    ctx.fillStyle = '#7a3a10';
+    for (let i=-2;i<=2;i++) {
+      ctx.fillRect(i*8-2, -this.size*.5+r, 4, 8);
+    }
+  }
+
+  drawCarrier(ctx, r) {
+    const c = this.color;
+    // Large angular carrier shape
+    ctx.fillStyle = c;
+    ctx.beginPath();
+    ctx.moveTo(0, -this.size + r);
+    ctx.lineTo(-this.size*1.2, -this.size*.3 + r);
+    ctx.lineTo(-this.size, this.size*.5 + r);
+    ctx.lineTo(-this.size*.4, this.size*.8 + r);
+    ctx.lineTo(this.size*.4, this.size*.8 + r);
+    ctx.lineTo(this.size, this.size*.5 + r);
+    ctx.lineTo(this.size*1.2, -this.size*.3 + r);
+    ctx.closePath();
+    ctx.fill();
+
+    // Flight deck lines
+    ctx.strokeStyle = '#6a3010';
+    ctx.lineWidth = 1;
+    for (let i=-3;i<=3;i++) {
+      ctx.beginPath();
+      ctx.moveTo(i*8, -this.size*.2+r);
+      ctx.lineTo(i*8, this.size*.4+r);
+      ctx.stroke();
+    }
+
+    // Turret domes
+    ctx.fillStyle = '#5a2808';
+    for (const [tx,ty] of [[-15,-10],[0,-15],[15,-10]]) {
+      ctx.beginPath();
+      ctx.arc(tx, ty+r, 6, 0, Math.PI*2);
+      ctx.fill();
+    }
+  }
+}
+
+class Projectile {
+  constructor(x, y, vx, vy, dmg, color, homing, weaponId, target, homingStrength, aoeRadius) {
+    this.x = x; this.y = y;
+    this.vx = vx; this.vy = vy;
+    this.dmg = dmg;
+    this.color = color;
+    this.homing = !!homing;
+    this.weaponId = weaponId;
+    this.target = target; // enemy reference for homing
+    this.homingStrength = homingStrength || .04;
+    this.aoeRadius = aoeRadius || 0;
+    this.alive = true;
+    this.trail = [];
+    this.life = homing ? 5 : 3; // missile flight time
+  }
+
+  update(dt) {
+    this.life -= dt;
+    if (this.life <= 0) { this.alive = false; return; }
+
+    // Homing
+    if (this.homing && this.target && this.target.isAlive()) {
+      const dx = this.target.x - this.x;
+      const dy = this.target.y - this.y;
+      const dist = Math.sqrt(dx*dx+dy*dy);
+      if (dist > 0) {
+        const targetVx = (dx/dist) * Math.abs(this.vx);
+        const targetVy = (dy/dist) * Math.abs(this.vy);
+        this.vx += (targetVx - this.vx) * this.homingStrength;
+        this.vy += (targetVy - this.vy) * this.homingStrength;
+      }
+    }
+
+    // Trail
+    if (Math.random() < .5) {
+      this.trail.push({ x:this.x, y:this.y, life:.3 });
+    }
+    for (const t of this.trail) t.life -= dt;
+    this.trail = this.trail.filter(t => t.life > 0);
+
+    // Move
+    this.x += this.vx * dt;
+    this.y += this.vy * dt;
+
+    // Check collision with enemies (player projectiles) or player (enemy projectiles)
+    if (!this.homing || this.weaponId === 'missile' || this.weaponId === 'interceptor') {
+      // Player projectile - check enemy hits
+      for (const e of enemies) {
+        const dx = e.x - this.x, dy = e.y - this.y;
+        if (Math.sqrt(dx*dx+dy*dy) < e.size + 4) {
+          if (this.aoeRadius > 0) {
+            // AOE explosion
+            this.explode(e);
+          } else {
+            e.takeDamage(this.dmg);
+            spawnHitParticles(this.x, this.y, this.color);
+          }
+          this.alive = false;
+          return;
+        }
+      }
+    }
+
+    // Check collision with player (only enemy projectiles, not player's)
+    if (!this.homing && !this.weaponId) {
+      const dx = player.x - this.x, dy = player.y - this.y;
+      if (Math.sqrt(dx*dx+dy*dy) < player.size + 4) {
+        player.takeDamage(this.dmg);
+        spawnHitParticles(this.x, this.y, '#ff4444');
+        screenShake = 5;
+        this.alive = false;
+      }
+    }
+
+    // Check collision with asteroids
+    for (const a of asteroids) {
+      const dx = a.x - this.x, dy = a.y - this.y;
+      if (Math.sqrt(dx*dx+dy*dy) < a.size + 4) {
+        a.integrity -= this.dmg * 2; // Asteroids take double damage from projectiles
+        spawnHitParticles(this.x, this.y, '#8a9aaa');
+        if (a.integrity <= 0) {
+          a.alive = false;
+          for (const [res, amt] of Object.entries(CFG.RESOURCE_DROPS.asteroid)) {
+            pickups.push(new Pickup(a.x+(Math.random()-.5)*20, a.y+(Math.random()-.5)*20, res));
+          }
+          spawnHitParticles(a.x, a.y, '#8a9aaa', 12);
+        }
+        this.alive = false;
+      }
+    }
+
+    // Out of world bounds
+    if (Math.abs(this.x) > CFG.WORLD_SIZE || Math.abs(this.y) > CFG.WORLD_SIZE) {
+      this.alive = false;
+    }
+  }
+
+  explode(centerEnemy) {
+    // AOE damage to nearby enemies
+    for (const e of enemies) {
+      const dx = e.x - centerEnemy.x, dy = e.y - centerEnemy.y;
+      const dist = Math.sqrt(dx*dx+dy*dy);
+      if (dist < this.aoeRadius) {
+        const falloff = 1 - dist/this.aoeRadius;
+        e.takeDamage(this.dmg * falloff);
+      }
+    }
+    // Explosion particles
+    for (let i=0;i<20;i++) {
+      const a = Math.random()*Math.PI*2;
+      const s = 50 + Math.random()*150;
+      particles.push(new Particle(centerEnemy.x, centerEnemy.y, Math.cos(a)*s, Math.sin(a)*s, .6+Math.random()*.4, '#ff6b35', 3+Math.random()*3));
+    }
+    screenShake = 8;
+  }
+
+  draw(ctx) {
+    // Trail
+    for (const t of this.trail) {
+      ctx.globalAlpha = t.life / .3 * .4;
+      ctx.fillStyle = this.color;
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, 2, 0, Math.PI*2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Projectile body
+    ctx.fillStyle = this.color;
+    if (this.homing) {
+      // Missile shape
+      const angle = Math.atan2(this.vy, this.vx);
+      ctx.save();
+      ctx.translate(this.x, this.y);
+      ctx.rotate(angle + Math.PI/2);
+      ctx.beginPath();
+      ctx.moveTo(0, -6);
+      ctx.lineTo(-3, 4);
+      ctx.lineTo(3, 4);
+      ctx.closePath();
+      ctx.fill();
+      // Glow
+      ctx.shadowColor = this.color;
+      ctx.shadowBlur = 8;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.restore();
+    } else {
+      // Simple bullet
+      const angle = Math.atan2(this.vy, this.vx);
+      ctx.save();
+      ctx.translate(this.x, this.y);
+      ctx.rotate(angle + Math.PI/2);
+      ctx.fillRect(-1.5, -4, 3, 8);
+      ctx.restore();
+    }
+  }
+}
+
+class LaserBeam {
+  constructor(x, y, angle, length, color, dmg) {
+    this.x = x; this.y = y;
+    this.angle = angle;
+    this.length = length;
+    this.color = color;
+    this.dmg = dmg; // for tracking
+    this.life = .15; // visible duration
+  }
+
+  update(dt) { this.life -= dt; }
+
+  draw(ctx) {
+    if (this.life <= 0) return;
+    ctx.globalAlpha = this.life / .15;
+    ctx.strokeStyle = this.color;
+    ctx.lineWidth = 3 * (this.life/.15);
+    ctx.shadowColor = this.color;
+    ctx.shadowBlur = 12;
+    ctx.beginPath();
+    const ex = this.x + Math.cos(this.angle)*this.length;
+    const ey = this.y + Math.sin(this.angle)*this.length;
+    ctx.moveTo(this.x, this.y);
+    ctx.lineTo(ex, ey);
+    ctx.stroke();
+
+    // Inner bright core
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1 * (this.life/.15);
+    ctx.shadowBlur = 0;
+    ctx.beginPath();
+    ctx.moveTo(this.x, this.y);
+    ctx.lineTo(ex, ey);
+    ctx.stroke();
+
+    ctx.globalAlpha = 1;
+    ctx.shadowBlur = 0;
+  }
+}
+
+class Particle {
+  constructor(x, y, vx, vy, life, color, size) {
+    this.x = x; this.y = y;
+    this.vx = vx; this.vy = vy;
+    this.life = life; this.maxLife = life;
+    this.color = color; this.size = size;
+  }
+
+  update(dt) {
+    this.life -= dt;
+    this.x += this.vx * dt;
+    this.y += this.vy * dt;
+    this.vx *= .95; this.vy *= .95;
+  }
+
+  draw(ctx) {
+    if (this.life <= 0) return;
+    const alpha = this.life / this.maxLife;
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = this.color;
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, this.size * alpha, 0, Math.PI*2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+}
+
+class Pickup {
+  constructor(x, y, type) {
+    this.x = x; this.y = y;
+    this.type = type;
+    this.size = 8;
+    this.alive = true;
+    this.bobPhase = Math.random() * Math.PI*2;
+  }
+
+  update(dt) {
+    // Auto-collect if near player
+    const dx = player.x - this.x, dy = player.y - this.y;
+    const dist = Math.sqrt(dx*dx+dy*dy);
+    if (dist < 60) {
+      // Magnet effect
+      this.x += (dx/dist) * dt * 200;
+      this.y += (dy/dist) * dt * 200;
+    }
+    if (dist < player.size + this.size) {
+      player.resources[this.type] = (player.resources[this.type]||0) + 1;
+      this.alive = false;
+    }
+    this.bobPhase += dt * 3;
+  }
+
+  draw(ctx) {
+    const bob = Math.sin(this.bobPhase) * 2;
+    ctx.fillStyle = CFG.COLORS.resource[this.type] || '#fff';
+    ctx.globalAlpha = .8;
+    ctx.beginPath();
+    // Diamond shape
+    ctx.moveTo(this.x, this.y - this.size + bob);
+    ctx.lineTo(this.x + this.size*.6, this.y + bob);
+    ctx.moveTo(this.x, this.y + this.size + bob);
+    ctx.lineTo(this.x - this.size*.6, this.y + bob);
+    ctx.stroke();
+    ctx.fill();
+
+    // Glow
+    ctx.shadowColor = CFG.COLORS.resource[this.type];
+    ctx.shadowBlur = 8;
+    ctx.beginPath();
+    ctx.arc(this.x, this.y+bob, 3, 0, Math.PI*2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.globalAlpha = 1;
+
+    // Label
+    ctx.fillStyle = '#fff';
+    ctx.font = '8px monospace';
+    ctx.textAlign = 'center';
+    const labels = { metal:'M', electronics:'E', mechanical:'C', cash:'$' };
+    ctx.fillText(labels[this.type]||'?', this.x, this.y - 12 + bob);
+  }
+}
+
+class Asteroid {
+  constructor() {
+    // Random position within world bounds
+    const margin = 300;
+    this.x = (Math.random()-.5) * (CFG.WORLD_SIZE - margin*2);
+    this.y = (Math.random()-.5) * (CFG.WORLD_SIZE - margin*2);
+    this.size = 15 + Math.random()*25;
+    this.integrity = this.size * 3;
+    this.alive = true;
+
+    // Generate irregular polygon shape
+    this.vertices = [];
+    const numVerts = 6 + Math.floor(Math.random()*4);
+    for (let i=0;i<numVerts;i++) {
+      const a = (i/numVerts)*Math.PI*2;
+      const r = this.size * (.7 + Math.random()*.3);
+      this.vertices.push({ angle:a, dist:r });
+    }
+
+    // Rotation
+    this.rotAngle = 0;
+    this.rotSpeed = (Math.random()-.5) * .1;
+  }
+
+  update(dt) {
+    this.rotAngle += this.rotSpeed * dt;
+  }
+
+  draw(ctx) {
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.rotate(this.rotAngle);
+
+    // Asteroid body
+    ctx.fillStyle = CFG.COLORS.asteroid;
+    ctx.strokeStyle = '#5a6a7a';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let i=0;i<this.vertices.length;i++) {
+      const v = this.vertices[i];
+      const px = Math.cos(v.angle)*v.dist;
+      const py = Math.sin(v.angle)*v.dist;
+      if (i===0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Crater details
+    ctx.fillStyle = '#3a4a58';
+    for (let i=0;i<3;i++) {
+      const cx = (Math.random()-.5)*this.size*.6;
+      const cy = (Math.random()-.5)*this.size*.6;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 2+Math.random()*3, 0, Math.PI*2);
+      ctx.fill();
+    }
+
+    // Health bar if damaged
+    if (this.integrity < this.size * 3) {
+      const hpPct = this.integrity / (this.size * 3);
+      ctx.fillStyle = '#1a2640';
+      ctx.fillRect(-this.size, -this.size-8, this.size*2, 3);
+      ctx.fillStyle = '#ef5350';
+      ctx.fillRect(-this.size, -this.size-8, this.size*2*hpPct, 3);
+    }
+
+    ctx.restore();
+  }
+}
+
+// ═══════════════════════════════════════════════════
+//  HELPER FUNCTIONS
+// ═══════════════════════════════════════════════════
+function spawnHitParticles(x, y, color, count=6) {
+  for (let i=0;i<count;i++) {
+    const a = Math.random()*Math.PI*2;
+    const s = 30+Math.random()*80;
+    particles.push(new Particle(x,y, Math.cos(a)*s, Math.sin(a)*s, .3+Math.random()*.3, color, 1.5+Math.random()));
+  }
+}
+
+function spawnExplosion(x, y) {
+  for (let i=0;i<30;i++) {
+    const a = Math.random()*Math.PI*2;
+    const s = 40+Math.random()*200;
+    particles.push(new Particle(x,y, Math.cos(a)*s, Math.sin(a)*s, .5+Math.random()*.8, ['#ff6b35','#ffcc44','#ff4444'][i%3], 2+Math.random()*4));
+  }
+}
+
+function initAsteroids() {
+  asteroids = [];
+  for (let i=0;i<CFG.ASTEROID_COUNT;i++) {
+    asteroids.push(new Asteroid());
+  }
+}
+
+// ═══════════════════════════════════════════════════
+//  WAVE / SPAWN SYSTEM
+// ═══════════════════════════════════════════════════
+function startWave() {
+  console.log('>>> STARTING WAVE', waveNum + 1);
+  waveNum++;
+  const faction = CFG.getFaction(waveNum);
+  const comp = CFG.WAVE_COMPOSITION(waveNum, faction);
+  console.log('  Faction:', faction, 'Composition:', comp.composition.map(c => `${c.cls}x${c.count}`).join(', '));
+
+  spawnQueue = [];
+  let totalEnemies = 0;
+  for (const entry of comp.composition) {
+    for (let i=0;i<entry.count;i++) {
+      spawnQueue.push({ cls: entry.cls, faction });
+      totalEnemies++;
+    }
+  }
+  console.log('  Spawn queue:', spawnQueue.length, 'enemies:', spawnQueue.map(e=>e.cls).join(','));
+
+  // Shuffle spawn queue
+  for (let i=spawnQueue.length-1;i>0;i--) {
+    const j = Math.floor(Math.random()*(i+1));
+    [spawnQueue[i], spawnQueue[j]] = [spawnQueue[j], spawnQueue[i]];
+  }
+
+  // Clear leftover projectiles from previous wave
+  projectiles = [];
+  particles = [];
+  pickups = [];
+
+  spawnTimer = 0;
+  phaseTimer = CFG.COMBAT_DURATION;
+  gameState = 'combat';
+
+  // Show wave announcement (handled in HUD draw)
+}
+
+function updateSpawning(dt) {
+  if (spawnQueue.length === 0) return;
+
+  // Spawn all enemies quickly at start, then stagger a few
+  const spawnRate = Math.max(2, spawnQueue.length); // enemies per second
+  spawnTimer += dt * spawnRate;
+
+  let spawned = 0;
+  while (spawnTimer >= 1 && spawnQueue.length > 0) {
+    spawnTimer -= 1;
+    const entry = spawnQueue.shift();
+    enemies.push(new EnemyShip(entry.cls, entry.faction, waveNum));
+    spawned++;
+  }
+  if (spawned > 0) console.log(`  Spawned ${spawned} enemies. Queue: ${spawnQueue.length}, Alive: ${enemies.length}`);
+}
+
+function checkWaveComplete() {
+  const combatElapsed = CFG.COMBAT_DURATION - phaseTimer;
+  if (enemies.length === 0 && spawnQueue.length === 0 && combatElapsed >= CFG.MIN_COMBAT_TIME) {
+    console.log('>>> WAVE COMPLETE after', Math.floor(combatElapsed), 's, entering downtime');
+    // Wave complete - start downtime
+    gameState = 'downtime';
+    phaseTimer = CFG.DOWNTIME_DURATION;
+    showDowntimeScreen();
+  }
+}
+
+function checkCombatTimeout() {
+  if (phaseTimer <= 0 && gameState === 'combat') {
+    console.log('>>> COMBAT TIMEOUT, forcing downtime');
+    // Force transition to downtime even if enemies remain
+    // Clear remaining enemies and queue
+    for (const e of enemies) {
+      stats.enemiesKilled++;
+      e.dropResources();
+      spawnExplosion(e.x, e.y);
+    }
+    enemies = [];
+    spawnQueue = [];
+    gameState = 'downtime';
+    phaseTimer = CFG.DOWNTIME_DURATION;
+    showDowntimeScreen();
+  }
+}
+
+// ═══════════════════════════════════════════════════
+//  UPGRADE SYSTEM
+// ═══════════════════════════════════════════════════
+function getUpgradeCost(upgradeId) {
+  const def = CFG.UPGRADES[upgradeId];
+  const level = player.upgradeLevels[upgradeId] || 0;
+  if (level >= def.maxLevel) return null;
+
+  const mult = Math.pow(def.costMult, level);
+  const cost = {};
+  for (const [res, base] of Object.entries(def.baseCost)) {
+    cost[res] = Math.ceil(base * mult);
+  }
+  return cost;
+}
+
+function canAfford(cost) {
+  if (!cost) return false;
+  for (const [res, amt] of Object.entries(cost)) {
+    if ((player.resources[res]||0) < amt) return false;
+  }
+  return true;
+}
+
+function spendResources(cost) {
+  for (const [res, amt] of Object.entries(cost)) {
+    player.resources[res] -= amt;
+  }
+}
+
+function applyUpgrade(upgradeId) {
+  console.log('>>> Upgrade clicked:', upgradeId);
+  const cost = getUpgradeCost(upgradeId);
+  console.log('  Cost:', cost, 'Resources:', player.resources);
+  if (!canAfford(cost)) { console.log('  Cannot afford!'); return false; }
+
+  spendResources(cost);
+  player.upgradeLevels[upgradeId]++;
+  console.log('  Applied! New level:', player.upgradeLevels[upgradeId]);
+
+  // Recalculate max integrity if health upgrade
+  if (upgradeId === 'health') {
+    player.maxIntegrity = player.getMaxIntegrity();
+    player.integrity = Math.min(player.integrity + 20, player.maxIntegrity);
+  }
+
+  return true;
+}
+
+function startWeaponUpgrade(weaponIdx) {
+  const ws = player.weaponSlots[weaponIdx];
+  if (!ws || ws.upgrading) return false;
+
+  const wepDef = CFG.WEAPONS[ws.id];
+  // Upgrade cost scales with level
+  const level = ws.level;
+  const costMult = Math.pow(1.5, level - 1);
+  const cost = {
+    electronics: Math.ceil(2 * costMult),
+    cash: Math.ceil(3 * costMult)
+  };
+
+  if (!canAfford(cost)) return false;
+  spendResources(cost);
+
+  // Upgrade time based on weapon type and level
+  let upgradeTime = 5 + (level - 1) * 3; // 5s base, +3s per level
+  upgradeTime = Math.min(upgradeTime, CFG.MAX_UPGRADE_STACK);
+
+  ws.upgrading = true;
+  ws.upgradeEnd = performance.now()/1000 + upgradeTime;
+  ws.level++;
+
+  return true;
+}
+
+// Weapon install for empty slots
+function showWeaponInstall(slotType) {
+  console.log('>>> showWeaponInstall:', slotType);
+  // Simple: auto-install cheapest weapon of matching type
+  if (slotType === 'turret') {
+    const options = ['autocannon', 'railgun', 'laser', 'interceptor'];
+    for (const wid of options) {
+      const cost = { electronics: 2, cash: 2 };
+      console.log(`  Trying ${wid}, canAfford=`, canAfford(cost), 'resources=', player.resources);
+      if (canAfford(cost)) {
+        spendResources(cost);
+        player.weaponSlots.push({ id: wid, level: 1, cooldown: 0, upgrading:false, upgradeEnd:0 });
+        console.log('  Installed', wid);
+        return;
+      }
+    }
+    console.log('  No turret weapon affordable');
+  } else if (slotType === 'hull') {
+    const cost = { electronics: 2, cash: 2 };
+    console.log(`  Trying missile, canAfford=`, canAfford(cost), 'resources=', player.resources);
+    if (canAfford(cost)) {
+      spendResources(cost);
+      player.weaponSlots.push({ id: 'missile', level: 1, cooldown: 0, upgrading:false, upgradeEnd:0 });
+      console.log('  Installed missile');
+      return;
+    }
+    console.log('  Missile not affordable');
+  }
+}
+
+function updateUpgradeTimers(dt) {
+  const now = performance.now()/1000;
+  for (const ws of player.weaponSlots) {
+    if (ws.upgrading && now >= ws.upgradeEnd) {
+      ws.upgrading = false;
+    }
+  }
+}
+
+// ═══════════════════════════════════════════════════
+//  CAMERA
+// ═══════════════════════════════════════════════════
+function updateCamera(dt) {
+  if (!player) return;
+  // Smooth follow
+  const targetX = player.x;
+  const targetY = player.y;
+  camera.x += (targetX - camera.x) * Math.min(1, dt*5);
+  camera.y += (targetY - camera.y) * Math.min(1, dt*5);
+
+  // Zoom based on wave number (wider view for later waves)
+  const targetZoom = Math.max(.6, 1.2 - waveNum * .02);
+  camera.zoom += (targetZoom - camera.zoom) * Math.min(1, dt*3);
+}
+
+// ═══════════════════════════════════════════════════
+//  RENDERING
+// ═══════════════════════════════════════════════════
+function render() {
+  ctx.clearRect(0, 0, CFG.CANVAS_W, CFG.CANVAS_H);
+
+  // Background
+  ctx.fillStyle = CFG.COLORS.bg;
+  ctx.fillRect(0, 0, CFG.CANVAS_W, CFG.CANVAS_H);
+
+  ctx.save();
+
+  // Screen shake
+  if (screenShake > 0) {
+    const sx = (Math.random()-.5)*screenShake*2;
+    const sy = (Math.random()-.5)*screenShake*2;
+    ctx.translate(sx, sy);
+    screenShake *= Math.pow(.01, 1/60); // decay over ~1 second
+    if (screenShake < .1) screenShake = 0;
+  }
+
+  // Camera transform
+  const cx = CFG.CANVAS_W/2, cy = CFG.CANVAS_H/2;
+  ctx.translate(cx, cy);
+  ctx.scale(camera.zoom, camera.zoom);
+  ctx.translate(-camera.x, -camera.y);
+
+  // Grid
+  drawGrid();
+
+  // World bounds
+  drawWorldBounds();
+
+  // Asteroids
+  for (const a of asteroids) { if (a.alive) a.draw(ctx); }
+
+  // Pickups
+  for (const p of pickups) { if (p.alive) p.draw(ctx); }
+
+  // Enemies
+  for (const e of enemies) { e.draw(ctx); }
+
+  // Player
+  if (player && player.isAlive()) player.draw(ctx);
+
+  // Projectiles
+  for (const p of projectiles) { if (p.alive) p.draw(ctx); }
+
+  // Laser beams
+  for (const l of particles) { if (l instanceof LaserBeam) l.draw(ctx); }
+
+  // Particles
+  for (const p of particles) { if (!(p instanceof LaserBeam)) p.draw(ctx); }
+
+  ctx.restore();
+
+  // HUD (screen space, no camera transform)
+  drawHUD();
+}
+
+function drawGrid() {
+  const gridSize = 100;
+  const startX = Math.floor((camera.x - CFG.CANVAS_W/2/camera.zoom)/gridSize)*gridSize;
+  const startY = Math.floor((camera.y - CFG.CANVAS_H/2/camera.zoom)/gridSize)*gridSize;
+  const endX = camera.x + CFG.CANVAS_W/2/camera.zoom;
+  const endY = camera.y + CFG.CANVAS_H/2/camera.zoom;
+
+  ctx.strokeStyle = CFG.COLORS.grid;
+  ctx.lineWidth = .5 / camera.zoom;
+  ctx.beginPath();
+  for (let x=startX;x<=endX;x+=gridSize) {
+    ctx.moveTo(x, startY);
+    ctx.lineTo(x, endY);
+  }
+  for (let y=startY;y<=endY;y+=gridSize) {
+    ctx.moveTo(startX, y);
+    ctx.lineTo(endX, y);
+  }
+  ctx.stroke();
+}
+
+function drawWorldBounds() {
+  const hs = CFG.WORLD_SIZE/2;
+  ctx.strokeStyle = '#1a2640';
+  ctx.lineWidth = 3 / camera.zoom;
+  ctx.setLineDash([10/camera.zoom, 10/camera.zoom]);
+  ctx.strokeRect(-hs, -hs, CFG.WORLD_SIZE, CFG.WORLD_SIZE);
+  ctx.setLineDash([]);
+}
+
+function drawHUD() {
+  if (!player) return;
+
+  const pad = 16;
+  const fontSize = 13;
+  ctx.font = `${fontSize}px 'Segoe UI', system-ui, sans-serif`;
+
+  // ── Top-left: Wave & Phase info ──
+  ctx.fillStyle = '#4fc3f7';
+  ctx.font = `bold ${fontSize+2}px 'Segoe UI', system-ui, sans-serif`;
+  const factionName = CFG.getFaction(waveNum) === 'pirates' ? 'Pirates' : 'Militia';
+  const isBoss = waveNum % 5 === 0;
+
+  if (gameState === 'combat') {
+    ctx.fillStyle = '#ef5350';
+    ctx.fillText(`WAVE ${waveNum}`, pad, pad+16);
+    ctx.fillStyle = '#8899aa';
+    ctx.font = `${fontSize}px 'Segoe UI', system-ui, sans-serif`;
+    ctx.fillText(`${factionName} Fleet`, pad, pad+34);
+
+    if (isBoss) {
+      ctx.fillStyle = '#ef5350';
+      ctx.font = `bold ${fontSize+1}px 'Segoe UI', system-ui, sans-serif`;
+      ctx.fillText('⚠ BOSS FIGHT ⚠', pad + 120, pad+16);
+    }
+
+    // Timer
+    const mins = Math.floor(phaseTimer/60);
+    const secs = Math.floor(phaseTimer%60);
+    ctx.fillStyle = '#c8d6e5';
+    ctx.font = `${fontSize}px monospace`;
+    ctx.fillText(`${mins}:${secs.toString().padStart(2,'0')}`, pad, pad+54);
+
+    // Enemy count
+    const remaining = enemies.length + spawnQueue.length;
+    ctx.fillStyle = '#6b7d95';
+    ctx.font = `${fontSize-1}px 'Segoe UI', system-ui, sans-serif`;
+    ctx.fillText(`${remaining} hostiles`, pad, pad+70);
+
+    // Debug info (bottom-left corner)
+    ctx.fillStyle = '#2a3a55';
+    ctx.font = `9px monospace`;
+    ctx.textAlign = 'left';
+    const debugY = CFG.CANVAS_H - pad - 60;
+    ctx.fillText(`state:${gameState}`, pad, debugY);
+    ctx.fillText(`wave:${waveNum} timer:${phaseTimer.toFixed(1)}`, pad, debugY+12);
+    ctx.fillText(`enemies:${enemies.length} queue:${spawnQueue.length}`, pad, debugY+24);
+  }
+
+  // ── Top-right: Resources ──
+  const resX = CFG.CANVAS_W - pad;
+  ctx.textAlign = 'right';
+  ctx.font = `${fontSize}px 'Segoe UI', system-ui, sans-serif`;
+
+  const resColors = { metal:'#b0bec5', electronics:'#4fc3f7', mechanical:'#ffb74d', cash:'#66bb6a' };
+  const resLabels = { metal:'Metal', electronics:'Electronics', mechanical:'Mech. Comp.', cash:'Cash' };
+
+  let ry = pad + 12;
+  for (const [res, color] of Object.entries(resColors)) {
+    ctx.fillStyle = color;
+    ctx.fillText(`${player.resources[res]} ${resLabels[res]}`, resX - 80, ry);
+    ry += 16;
+  }
+
+  // ── Bottom-left: Health bar & ship info ──
+  ctx.textAlign = 'left';
+  const blx = pad;
+  let bly = CFG.CANVAS_H - pad - 50;
+
+  // Integrity bar
+  const hpPct = player.integrity / player.maxIntegrity;
+  const barW = 200, barH = 8;
+  ctx.fillStyle = '#1a2640';
+  ctx.fillRect(blx, bly, barW, barH);
+  ctx.fillStyle = hpPct > .5 ? '#4fc3f7' : hpPct > .25 ? '#ffcc44' : '#ef5350';
+  ctx.fillRect(blx, bly, barW * hpPct, barH);
+
+  ctx.fillStyle = '#8899aa';
+  ctx.font = `${fontSize-1}px 'Segoe UI', system-ui, sans-serif`;
+  ctx.fillText(`Integrity: ${Math.ceil(player.integrity)} / ${player.maxIntegrity}`, blx, bly - 4);
+
+  // Ship name
+  ctx.fillStyle = '#c8d6e5';
+  ctx.font = `bold ${fontSize}px 'Segoe UI', system-ui, sans-serif`;
+  ctx.fillText(CFG.SHIPS[player.id].name.toUpperCase() + ' CLASS', blx, bly - 18);
+
+  // ── Bottom-center: Weapon status ──
+  const wcx = CFG.CANVAS_W/2;
+  let wcy = CFG.CANVAS_H - pad - 30;
+
+  ctx.textAlign = 'center';
+  ctx.font = `${fontSize-1}px 'Segoe UI', system-ui, sans-serif`;
+  ctx.fillStyle = '#6b7d95';
+  ctx.fillText('WEAPONS', wcx, wcy);
+
+  for (let i=0;i<player.weaponSlots.length;i++) {
+    const ws = player.weaponSlots[i];
+    const wepDef = CFG.WEAPONS[ws.id];
+    const wx = wcx + (i - (player.weaponSlots.length-1)/2) * 80;
+
+    ctx.fillStyle = ws.upgrading ? '#ffcc44' : wepDef.color;
+    ctx.font = `${fontSize-2}px 'Segoe UI', system-ui, sans-serif`;
+    ctx.fillText(wepDef.name, wx, wcy + 16);
+
+    if (ws.upgrading) {
+      const now = performance.now()/1000;
+      const wepDef2 = CFG.WEAPONS[ws.id];
+      const upgradeTime = 5 + (ws.level - 1 - 1) * 4; // approximate
+      const remaining = Math.max(0, ws.upgradeEnd - now);
+      ctx.fillStyle = '#ffcc44';
+      ctx.font = `${fontSize-3}px monospace`;
+      ctx.fillText(`${Math.ceil(remaining)}s`, wx, wcy + 28);
+
+      // Upgrade progress bar
+      const totalUpgradeTime = ws.upgradeEnd - (ws.upgradeEnd - upgradeTime);
+      const pct = Math.max(0, 1 - remaining / upgradeTime);
+      ctx.fillStyle = '#1a2640';
+      ctx.fillRect(wx-20, wcy+32, 40, 3);
+      ctx.fillStyle = '#ffcc44';
+      ctx.fillRect(wx-20, wcy+32, 40*pct, 3);
+    } else if (ws.cooldown > 0) {
+      const def = CFG.WEAPONS[ws.id];
+      const rateMult = player.getFireRateMult();
+      const maxCd = def.fireRate / rateMult;
+      const pct = ws.cooldown / maxCd;
+      ctx.fillStyle = '#1a2640';
+      ctx.fillRect(wx-15, wcy+32, 30, 2);
+      ctx.fillStyle = wepDef.color;
+      ctx.fillRect(wx-15, wcy+32, 30*(1-pct), 2);
+    }
+  }
+
+  // ── Bottom-right: Controls hint ──
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#4a5568';
+  ctx.font = `${fontSize-2}px 'Segoe UI', system-ui, sans-serif`;
+  ctx.fillText('WASD: Move | Auto-fire active', CFG.CANVAS_W - pad, CFG.CANVAS_H - pad);
+
+  // ── Wave announcement overlay ──
+  if (gameState === 'combat' && phaseTimer > CFG.COMBAT_DURATION - 1.5) {
+    const alpha = Math.min(1, (CFG.COMBAT_DURATION - phaseTimer));
+    ctx.globalAlpha = alpha;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ef5350';
+    ctx.font = `bold ${fontSize*2}px 'Segoe UI', system-ui, sans-serif`;
+    const announceText = isBoss ? `WAVE ${waveNum} — BOSS INCOMING` : `WAVE ${waveNum}`;
+    ctx.fillText(announceText, CFG.CANVAS_W/2, CFG.CANVAS_H/2 - 40);
+
+    ctx.fillStyle = '#8899aa';
+    ctx.font = `${fontSize}px 'Segoe UI', system-ui, sans-serif`;
+    const factionLabel = CFG.getFaction(waveNum) === 'pirates' ? 'Pirate Fleet' : 'Militia Squadron';
+    ctx.fillText(factionLabel, CFG.CANVAS_W/2, CFG.CANVAS_H/2);
+    ctx.globalAlpha = 1;
+  }
+
+  // ── Downtime timer overlay ──
+  if (gameState === 'downtime') {
+    const mins = Math.floor(phaseTimer/60);
+    const secs = Math.floor(phaseTimer%60);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#4fc3f7';
+    ctx.font = `bold ${fontSize}px 'Segoe UI', system-ui, sans-serif`;
+    ctx.fillText(`DOWNTIME — ${mins}:${secs.toString().padStart(2,'0')}`, CFG.CANVAS_W/2, pad + 16);
+
+    // Passive repair indicator
+    if (player.integrity < player.maxIntegrity) {
+      ctx.fillStyle = '#66bb6a';
+      ctx.font = `${fontSize-1}px 'Segoe UI', system-ui, sans-serif`;
+      ctx.fillText(`Repairing: +${CFG.PASSIVE_REPAIR_RATE}/s`, CFG.CANVAS_W/2, pad + 34);
+    }
+  }
+
+  // ── Death overlay ──
+  if (gameState === 'death') {
+    ctx.fillStyle = 'rgba(6,10,18,.7)';
+    ctx.fillRect(0, 0, CFG.CANVAS_W, CFG.CANVAS_H);
+  }
+
+  // Restore text alignment
+  ctx.textAlign = 'left';
+}
+
+// ═══════════════════════════════════════════════════
+//  UI SCREENS (HTML overlays)
+// ═══════════════════════════════════════════════════
+function buildShipSelect() {
+  console.log('Building ship select, ships:', Object.keys(CFG.SHIPS));
+  const container = document.getElementById('ship-cards');
+  if (!container) { console.error('ship-cards container not found!'); return; }
+  container.innerHTML = '';
+
+  for (const [id, def] of Object.entries(CFG.SHIPS)) {
+    const card = document.createElement('div');
+    card.className = 'ship-card';
+    card.onclick = () => startGame(id);
+
+    // Starting weapons info
+    const startWeps = CFG.STARTING_WEAPONS[id];
+    let weaponInfo = '';
+    for (const sw of startWeps) {
+      const wepDef = CFG.WEAPONS[sw.id];
+      weaponInfo += `${wepDef.name} ×${sw.count}<br>`;
+    }
+
+    card.innerHTML = `
+      <h2>${def.name}</h2>
+      <div class="stat-row"><span class="stat-label">Speed</span><span class="stat-val">${'█'.repeat(Math.round(def.speed/1.5))}${'░'.repeat(4-Math.round(def.speed/1.5))}</span></div>
+      <div class="stat-row"><span class="stat-label">Armor</span><span class="stat-val">${def.armor}</span></div>
+      <div class="stat-row"><span class="stat-label">Dmg Reduction</span><span class="stat-val">${(def.dmgReduction*100).toFixed(0)}%</span></div>
+      <div class="stat-row"><span class="stat-label">Integrity</span><span class="stat-val">${def.integrity}</span></div>
+      <div class="stat-row"><span class="stat-label">Turret Slots</span><span class="stat-val">${def.turretSlots}</span></div>
+      <div class="stat-row"><span class="stat-label">Hull (Missile) Slots</span><span class="stat-val">${def.hullSlots}</span></div>
+      <div class="weapon-info">${weaponInfo.replace(/<br>/g,'<br>')}</div>
+    `;
+
+    container.appendChild(card);
+  }
+}
+
+let downtimeButtonsBuilt = false;
+
+function showDowntimeScreen() {
+  const screen = document.getElementById('downtime-screen');
+  screen.classList.remove('hidden');
+  downtimeButtonsBuilt = false; // force rebuild when entering downtime
+  updateDowntimeUI();
+}
+
+function hideDowntimeScreen() {
+  document.getElementById('downtime-screen').classList.add('hidden');
+  downtimeButtonsBuilt = false;
+}
+
+// Track previous state to detect changes
+let prevResourcesHash = '';
+let prevUpgradeLevelsStr = '';
+
+function resourcesHash() {
+  return JSON.stringify(player.resources);
+}
+
+function upgradeLevelsStr() {
+  const global = Object.entries(player.upgradeLevels).map(([k,v]) => `${k}:${v}`).join(',');
+  const weapons = player.weaponSlots.map(ws => `${ws.id}:${ws.level}:${ws.upgrading}`).join('|');
+  return `${global}|${weapons}`;
+}
+
+// Build upgrade buttons once; call this when slots/levels change
+function buildUpgradeButtons() {
+  const grid = document.getElementById('upgrade-grid');
+  grid.innerHTML = ''; // always clear before building
+
+  // Global upgrades
+  for (const [id, def] of Object.entries(CFG.UPGRADES)) {
+    if (id === 'weapon_dmg' || id === 'weapon_rate' || id === 'missile_volley') continue;
+    const cost = getUpgradeCost(id);
+    const affordable = canAfford(cost);
+    const maxed = player.upgradeLevels[id] >= def.maxLevel;
+
+    const btn = document.createElement('button');
+    btn.className = 'upg-btn';
+    btn.disabled = !affordable || maxed;
+    btn.onclick = () => { applyUpgrade(id); buildUpgradeButtons(); };
+
+    let costStr = '';
+    if (cost) for (const [r, a] of Object.entries(cost)) costStr += `${a} ${r} `;
+
+    btn.innerHTML = `
+      <div><strong>${def.name}</strong> <span style="color:#6b7d95">Lv.${player.upgradeLevels[id]||0}/${def.maxLevel}</span></div>
+      <div style="font-size:11px;color:#8899aa">${def.desc}</div>
+      ${maxed ? '<div style="color:#4fc3f7;font-size:11px;margin-top:4px">MAXED</div>' : `<div class="cost">Cost: ${costStr.trim()}</div>`}
+    `;
+    grid.appendChild(btn);
+  }
+
+  // Weapon upgrades
+  for (let i=0;i<player.weaponSlots.length;i++) {
+    const ws = player.weaponSlots[i];
+    const wepDef = CFG.WEAPONS[ws.id];
+    const level = ws.level;
+    const costMult = Math.pow(1.5, level - 1);
+    const cost = { electronics: Math.ceil(2*costMult), cash: Math.ceil(3*costMult) };
+    const affordable = canAfford(cost);
+
+    const btn = document.createElement('button');
+    btn.className = 'upg-btn';
+    btn.disabled = !affordable || ws.upgrading;
+    btn.onclick = () => { startWeaponUpgrade(i); buildUpgradeButtons(); };
+
+    let timerHtml = '';
+    if (ws.upgrading) {
+      const now = performance.now()/1000;
+      const remaining = Math.max(0, ws.upgradeEnd - now);
+      const upgradeTime = 5 + (level-1)*3;
+      const pct = Math.max(0, 1 - remaining/upgradeTime) * 100;
+      timerHtml = `<div class="timer-bar"><div class="timer-fill" style="width:${pct}%"></div></div>`;
+    }
+
+    btn.innerHTML = `
+      <div><strong>${wepDef.name}</strong> <span style="color:#6b7d95">Lv.${level}</span></div>
+      <div style="font-size:11px;color:#8899aa">${wepDef.tag.join(' / ')} | Dmg:${(wepDef.baseDmg * player.getDamageMult()).toFixed(0)}</div>
+      ${timerHtml || `<div class="cost">Cost: ${cost.electronics} E, ${cost.cash} $</div>`}
+    `;
+    grid.appendChild(btn);
+  }
+
+  // Empty turret slots
+  const totalTurretSlots = player.turretSlots;
+  const totalHullSlots = player.hullSlots;
+  let usedTurrets = 0, usedHulls = 0;
+  for (const ws of player.weaponSlots) {
+    if (CFG.WEAPONS[ws.id].type === 'hull') usedHulls++;
+    else usedTurrets++;
+  }
+  const emptyTurretCount = totalTurretSlots - usedTurrets;
+  const emptyHullCount = totalHullSlots - usedHulls;
+
+  for (let i=0;i<emptyTurretCount;i++) {
+    const btn = document.createElement('button');
+    btn.className = 'upg-btn';
+    btn.style.borderStyle = 'dashed';
+    btn.innerHTML = `
+      <div style="color:#6b7d95">+ Empty Turret Slot</div>
+      <div style="font-size:11px;color:#4a5568;margin-top:4px">Click to install weapon</div>
+    `;
+    btn.onclick = () => { showWeaponInstall('turret'); buildUpgradeButtons(); };
+    grid.appendChild(btn);
+  }
+
+  for (let i=0;i<emptyHullCount;i++) {
+    const btn = document.createElement('button');
+    btn.className = 'upg-btn';
+    btn.style.borderStyle = 'dashed';
+    btn.innerHTML = `
+      <div style="color:#6b7d95">+ Empty Hull Slot (Missile)</div>
+      <div style="font-size:11px;color:#4a5568;margin-top:4px">Click to install missile</div>
+    `;
+    btn.onclick = () => { showWeaponInstall('hull'); buildUpgradeButtons(); };
+    grid.appendChild(btn);
+  }
+
+  // Repair button
+  if (player.integrity < player.maxIntegrity) {
+    const repairBtn = document.createElement('button');
+    repairBtn.className = 'upg-btn';
+    repairBtn.disabled = true;
+    repairBtn.innerHTML = `
+      <div><strong>Emergency Repair</strong></div>
+      <div style="font-size:11px;color:#66bb6a">+${CFG.PASSIVE_REPAIR_RATE} integrity/s (auto)</div>
+      <div class="cost">${Math.ceil(player.maxIntegrity - player.integrity)} more to full repair</div>
+    `;
+    grid.appendChild(repairBtn);
+  }
+}
+
+function updateDowntimeUI() {
+  // Timer (always update)
+  const mins = Math.floor(phaseTimer/60);
+  const secs = Math.floor(phaseTimer%60);
+  document.getElementById('dt-timer').textContent = `${mins}:${secs.toString().padStart(2,'0')}`;
+
+  // Resources (update text only, rebuild if count changed)
+  const resContainer = document.getElementById('dt-resources');
+  const currentResHash = resourcesHash();
+  if (currentResHash !== prevResourcesHash) {
+    resContainer.innerHTML = '';
+    for (const [res, amt] of Object.entries(player.resources)) {
+      if (amt > 0) {
+        const item = document.createElement('div');
+        item.className = 'res-item';
+        item.innerHTML = `<span class="res-dot" style="background:${CFG.COLORS.resource[res]}"></span>${amt} ${res}`;
+        resContainer.appendChild(item);
+      }
+    }
+    prevResourcesHash = currentResHash;
+  }
+
+  // Rebuild buttons when state changes
+  if (!downtimeButtonsBuilt || upgradeLevelsStr() !== prevUpgradeLevelsStr) {
+    buildUpgradeButtons();
+    downtimeButtonsBuilt = true;
+    prevUpgradeLevelsStr = upgradeLevelsStr();
+  } else {
+    // Incremental: only update weapon upgrade timer bars
+    // Button 0-1 are global upgrades (engine, health), rest are weapon buttons
+    const grid = document.getElementById('upgrade-grid');
+    const btns = Array.from(grid.querySelectorAll('.upg-btn'));
+    const weaponBtnOffset = 2; // engine + health global upgrades
+    let idx = 0;
+    for (let i=0;i<player.weaponSlots.length;i++) {
+      const ws = player.weaponSlots[i];
+      if (!ws.upgrading) { idx++; continue; }
+      const timerFill = btns[weaponBtnOffset + idx]?.querySelector('.timer-fill');
+      if (timerFill) {
+        const now = performance.now()/1000;
+        const remaining = Math.max(0, ws.upgradeEnd - now);
+        const upgradeTime = 5 + (ws.level-1)*3;
+        const pct = Math.max(0, 1 - remaining/upgradeTime) * 100;
+        timerFill.style.width = pct + '%';
+      }
+      idx++;
+    }
+  }
+}
+
+function showDeathScreen() {
+  const screen = document.getElementById('death-screen');
+  screen.classList.remove('hidden');
+
+  const statsContainer = document.getElementById('death-stats');
+  statsContainer.innerHTML = '';
+
+  const statPairs = [
+    ['Waves Survived', stats.wavesSurvived],
+    ['Enemies Destroyed', stats.enemiesKilled],
+    ['Boss Fights Completed', stats.bossFights],
+    ['Time Played', `${Math.floor(stats.timePlayed/60)}m ${Math.floor(stats.timePlayed%60)}s`],
+    ['Ship Class', CFG.SHIPS[player.id].name.toUpperCase()],
+    ['Max Wave Reached', waveNum]
+  ];
+
+  for (const [label, value] of statPairs) {
+    const labelEl = document.createElement('div');
+    labelEl.className = 'stat-label';
+    labelEl.textContent = label;
+    statsContainer.appendChild(labelEl);
+
+    const valEl = document.createElement('div');
+    valEl.className = 'stat-val';
+    valEl.textContent = value;
+    statsContainer.appendChild(valEl);
+  }
+}
+
+// ═══════════════════════════════════════════════════
+//  GAME FLOW
+// ═══════════════════════════════════════════════════
+function startGame(shipId) {
+  document.getElementById('ship-select').classList.add('hidden');
+
+  player = new PlayerShip(shipId);
+  enemies = [];
+  projectiles = [];
+  particles = [];
+  pickups = [];
+  asteroids = [];
+  waveNum = 0;
+  stats = { wavesSurvived:0, enemiesKilled:0, bossFights:0, timePlayed:0 };
+
+  initAsteroids();
+
+  // Start first wave after a brief delay
+  setTimeout(() => startWave(), 1500);
+}
+
+function restartGame() {
+  document.getElementById('death-screen').classList.add('hidden');
+  hideDowntimeScreen();
+
+  player = null;
+  enemies = [];
+  projectiles = [];
+  particles = [];
+  pickups = [];
+  asteroids = [];
+  waveNum = 0;
+  stats = { wavesSurvived:0, enemiesKilled:0, bossFights:0, timePlayed:0 };
+
+  initAsteroids();
+  document.getElementById('ship-select').classList.remove('hidden');
+}
+
+// ═══════════════════════════════════════════════════
+//  MAIN LOOP
+// ═══════════════════════════════════════════════════
+let lastTime = 0;
+function gameLoop(timestamp) {
+  const dt = Math.min(.1, (timestamp - lastTime)/1000); // cap delta
+  lastTime = timestamp;
+
+  if (gameState === 'combat') {
+    if (!player || !player.isAlive()) {
+      // Player died
+      gameState = 'death';
+      stats.wavesSurvived = waveNum;
+      showDeathScreen();
+      render();
+      requestAnimationFrame(gameLoop);
+      return;
+    }
+    // Update phase timer
+    phaseTimer -= dt;
+    stats.timePlayed += dt;
+
+    // Spawn enemies from queue
+    updateSpawning(dt);
+
+    // Update entities
+    player.update(dt);
+
+    for (const e of enemies) e.update(dt, timestamp/1000);
+    for (const p of projectiles) p.update(dt);
+    for (const a of asteroids) if (a.alive) a.update(dt);
+    for (const p of pickups) if (p.alive) p.update(dt);
+
+    // Update particles
+    for (const p of particles) p.update(dt);
+
+    // Cleanup dead entities
+    enemies = enemies.filter(e => {
+      if (!e.isAlive()) {
+        stats.enemiesKilled++;
+        e.dropResources();
+        spawnExplosion(e.x, e.y);
+        return false;
+      }
+      return true;
+    });
+
+    projectiles = projectiles.filter(p => p.alive);
+    asteroids = asteroids.filter(a => a.alive);
+    pickups = pickups.filter(p => p.alive);
+    particles = particles.filter(p => { if (!(p instanceof LaserBeam)) return p.life > 0; return false; });
+
+    // Check wave completion and timeout
+    checkWaveComplete();
+    checkCombatTimeout();
+
+    // Respawn asteroids occasionally
+    if (asteroids.length < CFG.ASTEROID_COUNT && Math.random() < dt * .1) {
+      asteroids.push(new Asteroid());
+    }
+
+    // Camera
+    updateCamera(dt);
+
+    // Render
+    try { render(); } catch(e) { console.error('Render error:', e); }
+  }
+
+  else if (gameState === 'downtime' && player) {
+    phaseTimer -= dt;
+    stats.timePlayed += dt;
+
+    // Passive repair
+    if (player.integrity < player.maxIntegrity) {
+      player.integrity = Math.min(player.maxIntegrity, player.integrity + CFG.PASSIVE_REPAIR_RATE * dt);
+    }
+
+    updateUpgradeTimers(dt);
+    try { updateDowntimeUI(); } catch(e) { console.error('Downtime UI error:', e); }
+    updateCamera(dt);
+    render();
+
+    if (phaseTimer <= 0) {
+      hideDowntimeScreen();
+      startWave();
+    }
+  }
+
+  else if (gameState === 'death') {
+    // Death state - just render the death overlay
+    updateCamera(dt);
+    render();
+  }
+
+  requestAnimationFrame(gameLoop);
+}
+
+// ═══════════════════════════════════════════════════
+//  INITIALIZATION
+// ═══════════════════════════════════════════════════
+function init() {
+  canvas = document.getElementById('game');
+  ctx = canvas.getContext('2d');
+  CFG.CANVAS_W = window.innerWidth;
+  CFG.CANVAS_H = window.innerHeight;
+  canvas.width = CFG.CANVAS_W;
+  canvas.height = CFG.CANVAS_H;
+
+  initInput();
+  console.log('Ship select element:', document.getElementById('ship-select'));
+  buildShipSelect();
+  console.log('Ship cards count:', document.getElementById('ship-cards')?.children?.length);
+
+  // Event listeners for overlay buttons
+  document.getElementById('dt-skip').onclick = () => {
+    hideDowntimeScreen();
+    startWave();
+  };
+  document.getElementById('restart-btn').onclick = restartGame;
+
+  // Handle window resize
+  window.addEventListener('resize', () => {
+    CFG.CANVAS_W = window.innerWidth;
+    CFG.CANVAS_H = window.innerHeight;
+    canvas.width = CFG.CANVAS_W;
+    canvas.height = CFG.CANVAS_H;
+  });
+
+  // Start render loop (shows grid background during select)
+  camera.x = 0; camera.y = 0; camera.zoom = .8;
+  initAsteroids();
+  requestAnimationFrame(gameLoop);
+}
+
+init();
+</script>
+</body>
+</html>
